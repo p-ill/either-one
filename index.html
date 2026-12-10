@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>둘 중 하나</title>
+<meta name="description" content="폭탄 해체 임무에 투입된 둘, 무전 너머의 목소리를 믿을 수 있을까. 2인 실시간 무전 롤플레잉.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="둘 중 하나">
+<meta property="og:title" content="둘 중 하나">
+<meta property="og:description" content="폭탄 해체 임무에 투입된 둘, 무전 너머의 목소리를 믿을 수 있을까.">
+<meta property="og:url" content="https://p-ill.github.io/either-one/">
+<meta property="og:image" content="https://p-ill.github.io/either-one/thumbnail.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://p-ill.github.io/either-one/thumbnail.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap" rel="stylesheet">
 <!--
@@ -176,7 +187,15 @@ canvas{display:block;width:100%}
 <script>
 'use strict';
 /* ===== 설정 ===== */
-const FIREBASE_CONFIG = null; // 예: {apiKey:"...", authDomain:"...", databaseURL:"https://...firebaseio.com", projectId:"...", appId:"..."}
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAJBjrgxxUYheMT23nmm_K4kpsCFs-fgBk",
+  authDomain: "either-one-94914.firebaseapp.com",
+  databaseURL: "https://either-one-94914-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "either-one-94914",
+  storageBucket: "either-one-94914.firebasestorage.app",
+  messagingSenderId: "431453323541",
+  appId: "1:431453323541:web:08b88ace419462caefe91c"
+};
 const TOTAL = 300;                                   // 전체 러닝타임(초)
 function jong(w){ const c = String(w || '').trim().slice(-1), k = c.charCodeAt(0); if(k >= 0xAC00 && k <= 0xD7A3) return (k - 0xAC00) % 28 !== 0; return /[0-9LMNlmn136780]/.test(c); }
 const josa = (w, a, b) => String(w) + (jong(w) ? a : b);  // josa(이름,'이','가')
