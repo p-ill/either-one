@@ -221,6 +221,8 @@ const Store = {
     setTimeout(() => { if(this.code !== c) return; let d = null; try{ d = JSON.parse(ls(this.lkey(c)) || 'null'); }catch(x){} cb(d); });
   },
   arm(obj){ if(this.mode !== 'fb' || !this.ref) return; const od = this.ref.onDisconnect(); od.cancel(); if(obj){ const o = {}; for(const k in obj) o[k] = obj[k] === TS ? firebase.database.ServerValue.TIMESTAMP : (obj[k] && typeof obj[k] === 'object' && obj[k].at === TS ? Object.assign({}, obj[k], { at: firebase.database.ServerValue.TIMESTAMP }) : obj[k]); od.update(o); } },
+  stat(keys){ if(this.mode !== 'fb' || !this.db) return; try{ const inc = n => firebase.database.ServerValue.increment(n), day = new Date(this.now() + 9 * 3600e3).toISOString().slice(0, 10), o = {};
+    for(const k in keys){ o[k] = inc(keys[k]); if(!k.includes('/')) o['daily/' + day + '/' + k] = inc(keys[k]); } this.db.ref('wc_stats').update(o).catch(() => {}); }catch(e){} },
   close(){ if(this.ref){ this.ref.off(); this.ref = null; } if(this.lh){ removeEventListener('storage', this.lh); this.lh = null; } this.cb = null; },
   update(obj){
     if(this.mode === 'fb') return this.ref.update(obj);
@@ -664,14 +666,16 @@ function renderLobby(){
   $('lobbyNote').textContent = (R.left && ps.length < 2) ? josa(R.left.name, '이', '가') + ' 작전실을 이탈했다. 교신 두절. 새 대원을 기다려라.' : ps.length < 2 ? '대원 미도착. 코드 또는 초대 링크를 전달하라.' : (isHost ? '인원 확보. 작전을 개시하라.' : '작전 개시 명령 대기. 위치를 지켜라.');
 }
 function startMission(){
-  const ids = Object.keys(R.players || {}); if(ids.length < 2) return; const sh = ids.slice(0, 2).sort(() => rnd() - 0.5), N = 4, stages = [];
+  const ids = Object.keys(R.players || {}); if(ids.length < 2) return; const sh = ids.slice(0, 2).sort(() => rnd() - 0.5), N = 4, stages = [], spyRoll = rnd() < 0.5;
   for(let i = 0; i < N; i++){ const type = rnd() < 0.5 ? 'led' : 'num', led = rnd() < 0.5 ? '초록' : '노랑', code = String(10 + Math.floor(rnd() * 90)), f = rnd() < 0.5, odd = (+code.slice(-1)) % 2 === 1;
     const correct = type === 'led' ? (((led === '초록') !== f) ? 'r' : 'b') : ((odd !== f) ? 'r' : 'b'); stages.push({ type, led, code, f, correct }); }
-  Store.update({ state: 'brief', round: (R.round || 0) + 1, roles: { A: sh[0], B: sh[1] }, spy: rnd() < 0.5, N, stages, cross: { stage: 3, delay: 2.2 }, drop: { stage: 4, delay: 2.2 }, dropDone: null,
+  Store.stat({ games: 1, players: 2, ['spy/' + (spyRoll ? 'yes' : 'no')]: 1, ...((R.round || 0) >= 1 ? { replays: 1 } : {}) });
+  Store.update({ state: 'brief', round: (R.round || 0) + 1, roles: { A: sh[0], B: sh[1] }, spy: spyRoll, N, stages, cross: { stage: 3, delay: 2.2 }, drop: { stage: 4, delay: 2.2 }, dropDone: null,
     crossDone: null, pend: null, left: null, ready: null, msgs: null, orders: null, cuts: null, result: null, will: null, startAt: null, stage: 1, stageAt: null });
 }
 function hostDuties(){
   if(!R || R.host !== myId) return;
+  if(R.state === 'end' && R.result && R.statEnd !== R.round){ const o = outcome(); Store.update({ statEnd: R.round }); Store.stat(o.left ? { abandoned: 1, ['ending/left']: 1 } : { finished: 1, ['ending/' + o.key]: 1 }); }
   if(R.state === 'brief' && R.ready && Object.keys(R.ready).length >= 2 && startingRound !== R.round){ startingRound = R.round; const t = Store.now() + 1800; Store.update({ state: 'play', startAt: t, stage: 1, stageAt: t }); }
 }
 function briefHTML(role){
@@ -837,7 +841,7 @@ function getName(){ const n = $('nameIn').value.trim(); if(!n){ err('코드명�
 function genCode(){ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let s = ''; for(let i = 0; i < 4; i++) s += A[Math.floor(rnd() * A.length)]; return s; }
 function openRoom(c){ openSheet(false); $('copyBtn').classList.remove('done'); code = c; try{ history.replaceState(null, '', location.pathname + '?room=' + c); }catch(e){} gameRound = -1; briefRound = -1; Store.open(c, onRoom); }
 $('createBtn').onclick = async () => { ensureAudio(); const name = getName(); if(!name) return; try{ let c; for(let i = 0; i < 6; i++){ c = genCode(); if(!(await Store.get(c))) break; }
-  await Store.create(c, { code: c, state: 'lobby', host: myId, created: Store.now(), round: 0, players: { [myId]: { name, t: Store.now() } } }); openRoom(c); }catch(e){ err('작전실 개설 실패. ' + (e.message || '')); } };
+  await Store.create(c, { code: c, state: 'lobby', host: myId, created: Store.now(), round: 0, players: { [myId]: { name, t: Store.now() } } }); Store.stat({ rooms: 1 }); openRoom(c); }catch(e){ err('작전실 개설 실패. ' + (e.message || '')); } };
 $('joinBtn').onclick = async () => { ensureAudio(); const name = getName(); if(!name) return; const c = $('codeIn').value.trim().toUpperCase(); if(!c) return err('방 코드를 입력하라.');
   try{ const ex = await Store.get(c); if(!ex) return err('존재하지 않는 작전실이다.'); const ps = ex.players || {};
     if(!ps[myId] && Object.keys(ps).length >= 2) return err('정원 초과. 진입 불가.'); if(!ps[myId] && ex.state !== 'lobby') return err('작전 진행 중. 진입 불가.');
@@ -941,7 +945,7 @@ function coverTick(){
   const blink = Math.floor(ms / 600) % 2; ctx.fillStyle = blink ? '#d8281c' : 'rgba(216,40,28,0.25)'; ctx.beginPath(); ctx.arc(34, 37, 4, 0, 7); ctx.fill();
   ctx.fillStyle = '#d6d2c4'; ctx.font = 'bold 12px monospace'; ctx.fillText('REC', 44, 41);
   ctx.strokeStyle = '#d6d2c4'; ctx.lineWidth = 1.2; ctx.strokeRect(W - 58, 30, 24, 11); ctx.fillStyle = '#d6d2c4'; ctx.fillRect(W - 34, 33, 2, 5); ctx.fillRect(W - 56, 32, 8, 7);
-  ctx.fillStyle = 'rgba(214,210,196,0.5)'; ctx.font = '11px monospace'; ctx.textAlign = 'center'; ctx.fillText('대외비 · 열람 제한', W / 2, 40); ctx.textAlign = 'left';
+  
   ctx.fillStyle = 'rgba(214,210,196,0.55)'; ctx.fillText('AF · x' + (X.z * 1.9).toFixed(1), 30, 64);
   const WD = Cover.wide, TX = WD ? 58 : W / 2, TY = WD ? Math.round(H * 0.56) : H - 172;
   if(WD){ const gr = ctx.createLinearGradient(0, 0, W * 0.55, 0); gr.addColorStop(0, 'rgba(0,0,0,0.9)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, W * 0.55, H); }
