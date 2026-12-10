@@ -113,6 +113,14 @@ canvas{display:block;width:100%}
 #fader{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .45s ease-in;z-index:30}
 #fader.on{opacity:1}
 .sheet .grab{width:36px;height:3px;border-radius:2px;background:#2f3532;margin:4px auto 2px}
+#report th{white-space:nowrap}
+#imgView{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.95);display:none;align-items:center;justify-content:center;padding:16px}
+#imgView.on{display:flex}
+#imgView .iv-in{width:100%;max-width:440px;max-height:100%;display:flex;flex-direction:column;gap:10px}
+#imgView .iv-t{margin:0;color:#c9c3b0;font:12px monospace;text-align:center;letter-spacing:.05em}
+#imgView .iv-sc{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #2a302d}
+#imgView img{display:block;width:100%;height:auto;-webkit-touch-callout:default;user-select:auto}
+#imgView .iv-b{display:flex;gap:8px}#imgView .iv-b button{flex:1}
 </style>
 </head>
 <body>
@@ -178,6 +186,7 @@ canvas{display:block;width:100%}
   <div id="report" class="doc"></div>
   <div class="row repnav"><button id="repPrev">◀ 이전 장</button><span id="repNo">I / II</span><button id="repNext">다음 장 ▶</button></div>
   <div class="row"><button id="saveBtn">이 장 JPG로 저장</button></div>
+  <div id="imgView"><div class="iv-in"><p class="iv-t">이미지를 길게 눌러 저장하라.</p><div class="iv-sc"><img id="imgViewImg" alt="사건 조서"></div><div class="iv-b"><button id="imgShare">저장 · 공유</button><button id="imgClose">닫기</button></div></div></div>
   <div class="row"><button id="againBtn" class="primary">다시 하기</button><button id="homeBtn">처음으로</button></div>
 </section>
 
@@ -221,6 +230,7 @@ const Store = {
     await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
     await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js');
     firebase.initializeApp(FIREBASE_CONFIG); this.db = firebase.database(); this.mode = 'fb';
+    this.db.ref('.info/connected').on('value', s => { if(s.val()) setTimeout(() => reconcile(), 300); });
     this.db.ref('.info/serverTimeOffset').on('value', s => { this.off = s.val() || 0; });
   },
   now(){ return Date.now() + this.off; },
@@ -231,13 +241,14 @@ const Store = {
   },
   async create(c, val){ if(this.mode === 'fb') return this.db.ref('wc_rooms/' + c).set(val); ls(this.lkey(c), JSON.stringify(val)); },
   open(c, cb){
-    this.close(); this.code = c; this.cb = cb;
+    this.close(); this.code = c; this.cb = cb; this.armed = false;
     if(this.mode === 'fb'){ this.ref = this.db.ref('wc_rooms/' + c); this.ref.on('value', s => cb(s.val())); return; }
     this.lh = e => { if(e.key === this.lkey(c)){ let d = null; try{ d = JSON.parse(e.newValue || 'null'); }catch(x){} cb(d); } };
     addEventListener('storage', this.lh);
     setTimeout(() => { if(this.code !== c) return; let d = null; try{ d = JSON.parse(ls(this.lkey(c)) || 'null'); }catch(x){} cb(d); });
   },
-  arm(obj){ if(this.mode !== 'fb' || !this.ref) return; const od = this.ref.onDisconnect(); od.cancel(); if(obj){ const o = {}; for(const k in obj) o[k] = obj[k] === TS ? firebase.database.ServerValue.TIMESTAMP : (obj[k] && typeof obj[k] === 'object' && obj[k].at === TS ? Object.assign({}, obj[k], { at: firebase.database.ServerValue.TIMESTAMP }) : obj[k]); od.update(o); } },
+  armed: false,
+  arm(){ if(this.mode !== 'fb' || !this.ref) return; try{ const r = this.ref.child('gone/' + myId); r.onDisconnect().set(firebase.database.ServerValue.TIMESTAMP); this.armed = true; }catch(e){} },
   stat(keys){ if(this.mode !== 'fb' || !this.db) return; try{ const inc = n => firebase.database.ServerValue.increment(n), day = new Date(this.now() + 9 * 3600e3).toISOString().slice(0, 10), o = {};
     for(const k in keys){ o[k] = inc(keys[k]); if(!k.includes('/')) o['daily/' + day + '/' + k] = inc(keys[k]); } this.db.ref('wc_stats').update(o).catch(() => {}); }catch(e){} },
   close(){ if(this.ref){ this.ref.off(); this.ref = null; } if(this.lh){ removeEventListener('storage', this.lh); this.lh = null; } this.cb = null; },
@@ -659,15 +670,29 @@ function pname(id){ return (R && R.players && R.players[id] && R.players[id].nam
 function setHint(t){ $('hint').textContent = t; }
 
 const TS = '__ts__';
-function leavePayload(){ if(!R || !R.players || !R.players[myId]) return null; const nm = R.players[myId].name, role = myRole(), base = { ['players/' + myId]: null };
-  if(R.host === myId){ const other = Object.keys(R.players).find(id => id !== myId); if(other) base.host = other; }
+const GRACE_LOBBY = 180000, GRACE_GAME = 30000;
+let myName = '';
+function leavePayload(id){ id = id || myId; if(!R || !R.players || !R.players[id]) return null; const nm = R.players[id].name, role = !R.roles ? null : R.roles.A === id ? 'A' : R.roles.B === id ? 'B' : null, base = { ['players/' + id]: null, ['gone/' + id]: null };
+  if(R.host === id){ const other = Object.keys(R.players).find(x => x !== id); if(other) base.host = other; }
   if(R.state === 'brief' && role) return Object.assign(base, { state: 'lobby', roles: null, ready: null, left: { name: nm, at: TS } });
-  if(R.state === 'play' && role){ delete base['players/' + myId]; return Object.assign(base, { state: 'end', result: { type: 'left', who: role, at: TS }, left: { name: nm, id: myId, at: TS } }); }
+  if(R.state === 'play' && role){ delete base['players/' + id]; return Object.assign(base, { state: 'end', result: { type: 'left', who: role, at: TS }, left: { name: nm, id, at: TS } }); }
   return base; }
-let armedKey = '';
-function armLeave(){ const p = leavePayload(), k = p ? JSON.stringify(p) : ''; if(k === armedKey) return; armedKey = k; Store.arm(p); }
-function leaveNow(){ const p = leavePayload(); if(!p || !Store.code) return; const o = {}; for(const k in p) o[k] = p[k] && typeof p[k] === 'object' && p[k].at === TS ? Object.assign({}, p[k], { at: Store.now() }) : p[k]; try{ Store.update(o); }catch(e){} }
+function applyLeave(id){ const p = leavePayload(id); if(!p || !Store.code) return; const o = {}; for(const k in p) o[k] = p[k] && typeof p[k] === 'object' && p[k].at === TS ? Object.assign({}, p[k], { at: Store.now() }) : p[k]; try{ Store.update(o); }catch(e){} }
+function armLeave(){ if(!Store.armed) Store.arm(); }
+function leaveNow(){ if(isMobile()) return; applyLeave(myId); }
 addEventListener('pagehide', leaveNow);
+// 돌아왔을 때: 끊김 표시 지우고, 대기실에서 빠져 있으면 다시 들어간다
+function reconcile(){ if(!R || !Store.code || Store.mode !== 'fb') return; Store.armed = false; Store.arm();
+  const up = {}; if(R.gone && R.gone[myId]) up['gone/' + myId] = null;
+  if(R.state === 'lobby' && !(R.players && R.players[myId]) && myName && Object.keys(R.players || {}).length < 2) up['players/' + myId] = { name: myName, t: Store.now() };
+  if(Object.keys(up).length) Store.update(up); }
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') reconcile(); });
+// 상대가 유예 시간 넘게 돌아오지 않으면 이탈 처리
+function goneWatch(){ if(!R || !R.gone || !Store.code) return; const now = Store.now();
+  for(const id in R.gone){ if(id === myId) continue; const t = R.gone[id]; if(typeof t !== 'number') continue;
+    if(!(R.players && R.players[id])){ Store.update({ ['gone/' + id]: null }); continue; }
+    if(now - t > (R.state === 'lobby' || R.state === 'end' ? GRACE_LOBBY : GRACE_GAME)){ applyLeave(id); return; } } }
+setInterval(goneWatch, 2000);
 function onRoom(d){
   R = d;
   if(!d){ if(shown !== 's-title'){ show('s-title'); $('titleErr').textContent = '작전실 소멸. 복귀하라.'; } return; }
@@ -678,7 +703,7 @@ function onRoom(d){
 }
 function renderLobby(){
   show('s-lobby'); $('lobbyCode').textContent = code; const ps = Object.entries(R.players || {}), isHost = R.host === myId;
-  $('lobbyList').innerHTML = ps.map(([id, p]) => '<li>' + esc(p.name) + (id === R.host ? ' <span class="tag">호스트</span>' : '') + (id === myId ? ' <span class="tag">나</span>' : '') + '</li>').join('');
+  $('lobbyList').innerHTML = ps.map(([id, p]) => '<li>' + esc(p.name) + (id === R.host ? ' <span class="tag">호스트</span>' : '') + (id === myId ? ' <span class="tag">나</span>' : '') + (R.gone && R.gone[id] && id !== myId ? ' <span class="tag">교신 끊김</span>' : '') + '</li>').join('');
   $('startBtn').style.display = isHost ? '' : 'none'; $('startBtn').disabled = ps.length < 2;
   $('lobbyNote').textContent = (R.left && ps.length < 2) ? josa(R.left.name, '이', '가') + ' 작전실을 이탈했다. 교신 두절. 새 대원을 기다려라.' : ps.length < 2 ? '대원 미도착. 코드 또는 초대 링크를 전달하라.' : (isHost ? '인원 확보. 작전을 개시하라.' : '작전 개시 명령 대기. 위치를 지켜라.');
 }
@@ -858,31 +883,39 @@ function getName(){ const n = $('nameIn').value.trim(); if(!n){ err('코드명�
 function genCode(){ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let s = ''; for(let i = 0; i < 4; i++) s += A[Math.floor(rnd() * A.length)]; return s; }
 function openRoom(c){ openSheet(false); $('copyBtn').classList.remove('done'); code = c; try{ history.replaceState(null, '', location.pathname + '?room=' + c); }catch(e){} gameRound = -1; briefRound = -1; Store.open(c, onRoom); }
 $('createBtn').onclick = async () => { ensureAudio(); const name = getName(); if(!name) return; try{ let c; for(let i = 0; i < 6; i++){ c = genCode(); if(!(await Store.get(c))) break; }
-  await Store.create(c, { code: c, state: 'lobby', host: myId, created: Store.now(), round: 0, players: { [myId]: { name, t: Store.now() } } }); Store.stat({ rooms: 1 }); openRoom(c); }catch(e){ err('작전실 개설 실패. ' + (e.message || '')); } };
+  myName = name; await Store.create(c, { code: c, state: 'lobby', host: myId, created: Store.now(), round: 0, players: { [myId]: { name, t: Store.now() } } }); Store.stat({ rooms: 1 }); openRoom(c); }catch(e){ err('작전실 개설 실패. ' + (e.message || '')); } };
 $('joinBtn').onclick = async () => { ensureAudio(); const name = getName(); if(!name) return; const c = $('codeIn').value.trim().toUpperCase(); if(!c) return err('방 코드를 입력하라.');
   try{ const ex = await Store.get(c); if(!ex) return err('존재하지 않는 작전실이다.'); const ps = ex.players || {};
     if(!ps[myId] && Object.keys(ps).length >= 2) return err('정원 초과. 진입 불가.'); if(!ps[myId] && ex.state !== 'lobby') return err('작전 진행 중. 진입 불가.');
     const norm = v => String(v || '').trim().toLowerCase(); if(Object.entries(ps).some(([id, pl]) => id !== myId && norm(pl.name) === norm(name))) return err('동일 코드명 대원 존재. 다른 코드명을 사용하라.');
-    openRoom(c); Store.update({ ['players/' + myId]: { name, t: Store.now() } }); }catch(e){ err('진입 실패. ' + (e.message || '')); } };
+    myName = name; openRoom(c); Store.update({ ['players/' + myId]: { name, t: Store.now() } }); }catch(e){ err('진입 실패. ' + (e.message || '')); } };
 $('copyBtn').onclick = () => { const url = location.origin + location.pathname + '?room=' + code, mark = () => { const b = $('copyBtn'); b.classList.remove('done'); void b.offsetWidth; b.classList.add('done'); ensureAudio(); noise(0.08, 0.12, 3000, 0.8); };
   (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(mark).catch(() => { prompt('이 링크를 복사하라', url); mark(); }); };
 $('startBtn').onclick = () => { ensureAudio(); startMission(); };
 function leave(){ if(code && R && R.players && R.players[myId] && R.state === 'lobby') Store.update({ ['players/' + myId]: null }); Store.close(); R = null; code = null; try{ history.replaceState(null, '', location.pathname); }catch(e){} openSheet(false); setInvite(null); show('s-title'); }
 $('leaveBtn').onclick = leave; $('homeBtn').onclick = leave;
 $('repPrev').onclick = () => { noise(0.12, 0.08, 2500, 0.6); repPage(repP - 1); }; $('repNext').onclick = () => { noise(0.12, 0.08, 2500, 0.6); repPage(repP + 1); };
+let saved = null;
+const isMobile = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+function dl(blob, name){ const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 async function saveReport(){
   const btn = $('saveBtn'), old = btn.textContent; btn.disabled = true; btn.textContent = '저장 중…';
   try{
     if(!window.html2canvas) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
-    const el = $('report'), cv = await html2canvas(el, { backgroundColor: '#050707', scale: Math.min(3, (window.devicePixelRatio || 1) * 1.5), useCORS: true });
-    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92)), name = '사건조서_' + (code || '') + '-' + ((R && R.round) || 1) + '_' + (repP ? 'II_무전기록' : 'I_조서') + '.jpg';
-    const file = new File([blob], name, { type: 'image/jpeg' });
-    if(/iPhone|iPad|Android/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], title: '사건 조서' }); }
-    else { const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
-    btn.textContent = '저장됨'; setTimeout(() => btn.textContent = old, 1500);
-  }catch(e){ if(e && e.name === 'AbortError'){ btn.textContent = old; } else { btn.textContent = '저장 실패 — 다시 시도'; setTimeout(() => btn.textContent = old, 2200); } }
+    const el = $('report'), w = el.offsetWidth || 400, h = el.offsetHeight || 1000, mob = isMobile();
+    const scale = Math.max(1, Math.min(mob ? 2 : 3, (window.devicePixelRatio || 1) * 1.5, Math.sqrt((mob ? 9e6 : 16e6) / (w * h))));
+    const cv = await html2canvas(el, { backgroundColor: '#050707', scale, useCORS: true, logging: false });
+    const blob = await new Promise((r, j) => cv.toBlob(b => b ? r(b) : j(new Error('blob')), 'image/jpeg', 0.92)), name = '사건조서_' + (code || '') + '-' + ((R && R.round) || 1) + '_' + (repP ? 'II_무전기록' : 'I_조서') + '.jpg';
+    if(!mob){ dl(blob, name); btn.textContent = '저장됨'; setTimeout(() => btn.textContent = old, 1500); btn.disabled = false; return; }
+    if(saved && saved.url) URL.revokeObjectURL(saved.url);
+    saved = { blob, name, url: URL.createObjectURL(blob) }; $('imgViewImg').src = saved.url; $('imgView').classList.add('on'); btn.textContent = old;
+  }catch(e){ btn.textContent = '저장 실패 — 다시 시도'; setTimeout(() => btn.textContent = old, 2200); }
   btn.disabled = false;
 }
+$('imgShare').onclick = async () => { if(!saved) return; const file = new File([saved.blob], saved.name, { type: 'image/jpeg' });
+  try{ if(navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file] }); return; } }catch(e){ if(e && e.name === 'AbortError') return; }
+  dl(saved.blob, saved.name); };
+$('imgClose').onclick = () => $('imgView').classList.remove('on');
 $('saveBtn').onclick = saveReport;
 $('againBtn').onclick = () => { Store.update({ ...(R && R.left && R.left.id ? { ['players/' + R.left.id]: null } : {}), state: 'lobby', roles: null, ready: null, msgs: null, orders: null, cuts: null, result: null, will: null, startAt: null, stageAt: null, crossDone: null, dropDone: null, pend: null, left: null }); };
 $('readyBtn').onclick = () => { ensureAudio(); tone(90, 0.15, 0.3); Store.update({ ['ready/' + myId]: true }); };
