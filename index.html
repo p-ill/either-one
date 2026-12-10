@@ -599,6 +599,11 @@ function corners(d){ const cx = d.x + d.w / 2, cy = d.y + d.h / 2, c = Math.cos(
 function exclude(ctx, list){ list.forEach(d => { ctx.beginPath(); ctx.rect(-50, -50, 460, 1100); if(d.circle){ ctx.moveTo(d.x + d.r0, d.y); ctx.arc(d.x, d.y, d.r0, 0, 6.2832, true); } else { const p = corners(d); ctx.moveTo(p[0][0], p[0][1]); for(let i = 3; i >= 1; i--) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath(); } ctx.clip('evenodd'); }); }
 function onPaper(ctx, d, fn){ ctx.save(); ctx.translate(d.x + d.w / 2, d.y + d.h / 2); ctx.rotate(d.r); ctx.translate(-d.w / 2, -d.h / 2); fn(ctx); ctx.restore(); }
 const INK = 'rgba(10,9,7,0.95)';
+function inkWear(g, x, y, w, h, n, col){ g.fillStyle = col || 'rgba(196,186,158,0.55)'; for(let i = 0; i < n; i++){ const a = (i * 97.13) % 1, b = (i * 61.71) % 1; g.fillRect(x + a * w, y + b * h, 1 + (i % 3 === 0 ? 1 : 0), 1); } }
+function rubberStamp(g, x, y, rot, lines, col){ g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = 0.82; g.font = 'bold 13px sans-serif'; const w = Math.max(...lines.map(l => g.measureText(l).width)) + 18, h = lines.length * 16 + 10;
+  g.strokeStyle = col; g.lineWidth = 2.4; g.strokeRect(-w / 2, -h / 2, w, h); g.lineWidth = 0.9; g.strokeRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6);
+  g.fillStyle = col; g.textAlign = 'center'; lines.forEach((l, i) => g.fillText(l, 0, -h / 2 + 18 + i * 16)); g.textAlign = 'left'; g.globalAlpha = 1;
+  inkWear(g, -w / 2, -h / 2, w, h, 90, 'rgba(178,166,133,0.7)'); g.restore(); }
 function deskOverlay(ctx, blink){
   const an = D.an, S = SCR, ph = phase(), rem = remaining();
   ctx.fillStyle = R.spy ? '#5a100c' : '#2e332f'; ctx.fillRect(S.x, S.y, S.w, 24); ctx.fillStyle = '#d6cfb6'; ctx.font = 'bold 12px monospace'; ctx.fillText(R.spy ? '■ 본부 직통 / 보안등급 흑' : '■ 해체반 업무 기록 단말', S.x + 8, S.y + 16);
@@ -607,7 +612,9 @@ function deskOverlay(ctx, blink){
   else { ctx.fillText('지시 선택: ' + (an.pick === 'r' ? '빨간 선' : '파란 선'), S.x + 8, S.y + 68); const shown = an.si > 0 ? an.seq[an.si - 1] : ''; ctx.fillStyle = '#e2dbc2'; ctx.font = 'bold 14px monospace'; ctx.fillText(shown, S.x + 8, S.y + 94);
     if((an.st === 'type' || an.st === 'hold') && blink){ const w = ctx.measureText(shown).width; ctx.fillRect(S.x + 10 + w, S.y + 82, 8, 14); }
     ctx.font = '12px monospace'; ctx.fillStyle = '#9db0a2'; ctx.fillText(an.st === 'hold' ? '작성 완료. 출력 대기…' : an.st === 'done' ? (ph === 'wait' ? '송출 완료. 처리반 절단 대기…' : '송출 완료.') : an.st === 'type' ? '' : '출력 중… 날인 대기', S.x + 8, S.y + 120); }
-  if(R.spy){ ctx.fillStyle = '#c4402f'; ctx.font = 'bold 12px monospace'; ctx.fillText('※ 임무 미이행 시 처리 예정', S.x + 8, S.y + S.h - 12); }
+  if(R.spy){ const t = performance.now(), on = (t % 1800) < 1300, jx = rnd() < 0.04 ? (rnd() - 0.5) * 6 : 0, by = S.y + S.h - 30;
+    ctx.fillStyle = on ? 'rgba(120,18,12,0.55)' : 'rgba(70,10,8,0.35)'; ctx.fillRect(S.x, by, S.w, 22); ctx.fillStyle = 'rgba(196,64,47,0.5)'; ctx.fillRect(S.x, by, S.w, 1); ctx.fillRect(S.x, by + 21, S.w, 1);
+    ctx.save(); ctx.shadowColor = 'rgba(255,70,40,0.8)'; ctx.shadowBlur = on ? 8 : 2; ctx.fillStyle = on ? '#f0a090' : '#9a4a3c'; ctx.font = 'bold 12px monospace'; ctx.fillText('▲ WARNING  임무 미이행 시 처리 예정', S.x + 8 + jx, by + 15); ctx.restore(); }
   ctx.fillStyle = 'rgba(0,0,0,0.22)'; for(let y = S.y; y < S.y + S.h; y += 3) ctx.fillRect(S.x, y, S.w, 1);
   const stampC = { circle: 1, x: an.sp.x, y: an.sp.y - an.sp.z, r0: 24 + an.sp.z * 0.08 }, ups = []; if(R.spy) ups.push(SPYD); if(hasRep()) ups.push(repBox());
   const st = stagesArr();
@@ -622,11 +629,13 @@ function deskOverlay(ctx, blink){
       g.strokeStyle = INK; g.lineWidth = 1; g.strokeRect(166, y - 10, 11, 11); if(done){ g.lineWidth = 2; g.strokeStyle = 'rgba(120,20,14,0.9)'; g.beginPath(); g.moveTo(167, y - 5); g.lineTo(171, y); g.lineTo(179, y - 13); g.stroke(); }
       g.fillStyle = 'rgba(40,36,28,0.35)'; g.fillRect(14, y + 7, 188, 0.6); });
     g.fillStyle = 'rgba(40,36,28,0.22)'; [0, 1, 2].forEach(k => g.fillRect(14, 222 + k * 9, [150, 172, 96][k], 3.5));
-    g.fillStyle = INK; g.font = 'bold 11px sans-serif'; g.fillText('※ 판본은 일련번호로 확인할 것', 14, 260); g.font = '10px sans-serif'; g.fillStyle = 'rgba(70,64,52,0.95)'; g.fillText('▤ 탭하여 열람', 14, 279); g.fillText('1 / 4', 178, 279);
+    g.fillStyle = INK; g.font = 'bold 11px sans-serif'; g.fillText('※ 판본은 일련번호로 확인할 것', 14, 260); g.font = '10px sans-serif'; g.fillStyle = 'rgba(70,64,52,0.95)'; g.fillText('1 / 4', 178, 279);
     g.save(); g.translate(14, 12); g.rotate(-0.62); g.fillStyle = '#cfd0cb'; g.fillRect(0, -1.6, 24, 3.2); g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 1.2, 24, 0.8); g.fillStyle = '#6a6c68'; g.fillRect(0, -1.6, 2, 3.2); g.fillRect(22, -1.6, 2, 3.2); g.restore();
     g.fillStyle = 'rgba(0,0,0,0.12)'; g.beginPath(); g.moveTo(215, 290); g.lineTo(195, 290); g.lineTo(215, 272); g.fill(); }); ctx.restore();
+  if(R.state === 'play' && D.an.st === 'idle'){ const pa = 0.75 + 0.25 * Math.sin(performance.now() * 0.003); ctx.save(); ctx.globalAlpha = pa; ctx.fillStyle = 'rgba(10,10,8,0.82)'; rr(ctx, 24, 828, 164, 22, 11); ctx.fill(); ctx.strokeStyle = 'rgba(201,195,176,0.55)'; ctx.lineWidth = 1; rr(ctx, 24.5, 828.5, 163, 21, 10.5); ctx.stroke();
+    ctx.fillStyle = '#e2dbc2'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('▲ 절차서를 탭하면 펼쳐진다', 106, 843); ctx.textAlign = 'left'; ctx.restore(); }
   if(R.spy){ ctx.save(); exclude(ctx, (hasRep() ? [repBox()] : []).concat([stampC])); onPaper(ctx, SPYD, g => { g.fillStyle = 'rgba(215,205,175,0.95)'; g.font = 'bold 14px sans-serif'; g.fillText('처리 지시서', 10, 19); g.fillStyle = INK; g.font = 'bold 11px sans-serif'; ['수신: ' + nmA(), '대상: ' + nmB(), '방법: 오지령 전달'].forEach((l, i) => g.fillText(l, 10, 52 + i * 18));
-    [0, 1, 2].forEach(i => g.fillRect(10, 110 + i * 15, 70 + i * 25, 9)); g.fillStyle = 'rgba(125,22,15,0.95)'; g.font = 'bold 13px sans-serif'; g.fillText('임무 미이행 시', 10, 174); g.fillText('처리 예정', 10, 191); }); ctx.restore(); }
+    [0, 1, 2].forEach(i => g.fillRect(10, 106 + i * 14, 70 + i * 25, 8)); inkWear(g, 10, 104, 130, 40, 60); rubberStamp(g, 70, 168, -0.14, ['임무 미이행 시', '처리 예정'], 'rgba(132,24,16,0.95)'); }); ctx.restore(); }
   if(hasRep()){ ctx.save(); exclude(ctx, [stampC]); if(an.st === 'print'){ ctx.beginPath(); ctx.rect(0, SLOT, 360, an.len); ctx.clip(); } onPaper(ctx, { x: an.rp.x, y: an.rp.y, w: RW, h: RH, r: an.rp.r }, g => { g.fillStyle = 'rgba(215,205,175,0.95)'; g.font = 'bold 12px sans-serif'; g.fillText(R.spy ? '본부 보고서' : '업무 보고서', 7, 14); g.fillStyle = INK; g.font = '11px sans-serif'; g.fillText(R.stage + '단계 / ' + nmB(), 7, 40); g.font = 'bold 11px sans-serif'; g.fillText(orderLine(an.pick), 7, 62); g.font = '11px sans-serif'; g.fillText('보고자: ' + nmA(), 7, 84); g.fillRect(7, 92, 90, 1.2);
     if(an.stamped){ g.save(); g.translate(70, 124); g.rotate(-0.2); g.globalAlpha = 0.85; g.strokeStyle = '#7a150f'; g.fillStyle = '#7a150f'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 20, 0, 7); g.stroke(); g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText('송신', 0, 5); g.restore(); } }); ctx.restore(); }
 }
