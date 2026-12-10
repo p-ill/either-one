@@ -1129,7 +1129,7 @@ function coverTick(){
   if(shown !== 's-title') return; const cv = $('coverCv'); if(!Cover.work || Math.abs(cv.width - Cover.W * DPR) > 1) setupCover();
   const ms = performance.now(), W = Cover.W, H = Cover.H, L = Cover.lg, g = Cover.wg, ctx = cv.getContext('2d'), X = coverXf(ms);
   L.drawImage(Cover.bb, 0, 0);
-  const colon = Math.floor(ms / 500) % 2; for(let i = 0; i < 6; i++) digit(L, 56 + i * 44, 214, 24, 44, +'050000'[i], '#ff3a22', '#3a0a07');
+  const colon = Math.floor(ms / 500) % 2; for(let i = 0; i < 6; i++) digit(L, 56 + i * 44, 214, 24, 44, +'070000'[i], '#ff3a22', '#3a0a07');
   L.fillStyle = colon ? '#ff3a22' : '#3a0a07'; [136, 224].forEach(x => { L.fillRect(x, 228, 3, 3); L.fillRect(x, 246, 3, 3); });
   drawPairs(L, 4, { 0: { wire: 'r', idx: 18 } }, ['초록', '노랑', '노랑', '초록']);
   L.fillStyle = '#2a2a24'; L.beginPath(); L.arc(218, 51, 6, 0, 7); L.fill();
